@@ -7,6 +7,7 @@ venv/
 
 # Dados brutos (32 MB, descarregar conforme o README)
 data/raw/
+data/processed/
 
 # Python
 __pycache__/
