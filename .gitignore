@@ -1,0 +1,22 @@
+# Ambiente virtual
+.venv/
+venv/
+
+# Segredos
+.env
+
+# Dados brutos (32 MB, descarregar conforme o README)
+data/raw/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Cache de respostas do LLM (opcional, ver nota abaixo)
+# .llm_cache/
+
+# VS Code e sistema
+.vscode/
+.DS_Store
+Thumbs.db
