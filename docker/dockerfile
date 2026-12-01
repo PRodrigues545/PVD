@@ -1,0 +1,26 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+# Backend sem ecrã para o Matplotlib
+ENV MPLBACKEND=Agg
+
+RUN pip install --no-cache-dir \
+    pandas \
+    seaborn \
+    matplotlib \
+    scipy \
+    statsmodels \
+    squarify \
+    colorspacious \
+    tabulate
+
+RUN useradd -m -s /bin/bash sandboxuser
+
+WORKDIR /workspace
+RUN chown -R sandboxuser:sandboxuser /workspace
+
+USER sandboxuser
+
+# Mantém o contentor vivo à espera de comandos do agente
+CMD ["tail", "-f", "/dev/null"]
