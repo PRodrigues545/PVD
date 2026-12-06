@@ -1,7 +1,7 @@
 """Limpeza do dataset de consumos faturados por município (E-REDES).
 
 Lê o CSV bruto de data/raw/, normaliza colunas e tipos, marca (sem apagar)
-os casos problemáticos e grava data/processed/consumos_limpo.csv.
+os casos problemáticos e grava data/processed/clean_consumption.csv.
 
 Correr da raiz do projeto:
     python -m src.data.clean
@@ -13,7 +13,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW_FILE = ROOT / "data" / "raw" / "3-consumos-faturados-por-municipio-ultimos-10-anos.csv"
-OUT_FILE = ROOT / "data" / "processed" / "consumos_limpo.csv"
+OUT_FILE = ROOT / "data" / "processed" / "clean_consumption.csv"
 
 COLUNAS = {
     "Ano": "ano",

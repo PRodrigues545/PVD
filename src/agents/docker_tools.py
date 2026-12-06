@@ -1,4 +1,4 @@
-"""Ferramentas do agente: executam dentro do contentor Docker `sandbox-analise`.
+"""Ferramentas do agente: executam dentro do contentor Docker `analysis-sandbox`.
 
 Adaptado do exemplo do professor.
 """
@@ -9,7 +9,7 @@ import tarfile
 import docker
 from langchain_core.tools import tool
 
-CONTAINER_NAME = "sandbox-analise"
+CONTAINER_NAME = "analysis-sandbox"
 TIMEOUT_COMANDO = "60s"
 
 

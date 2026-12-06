@@ -1,11 +1,11 @@
 """Prompts dos agentes da Parte I, Fase 1 (mapeamento estético, coordenadas e cor)."""
 
 DESCRICAO_DADOS = """\
-DADOS (ficheiro `/data/consumos_limpo.csv`, só de leitura, separador vírgula):
+DADOS (ficheiro `/data/clean_consumption.csv`, só de leitura, separador vírgula):
 Consumos mensais faturados de energia elétrica da E-REDES, Portugal continental,
 2020-11 a 2026-08. Cada linha = mês x freguesia x nível de tensão.
 Lê SEMPRE com:
-    pd.read_csv('/data/consumos_limpo.csv', dtype={'cod_distrito': str, 'cod_concelho': str, 'cod_freguesia': str}, parse_dates=['data'])
+    pd.read_csv('/data/clean_consumption.csv', dtype={'cod_distrito': str, 'cod_concelho': str, 'cod_freguesia': str}, parse_dates=['data'])
 
 Colunas e natureza das variáveis:
 - ano, mes (inteiros), data (datetime, primeiro dia do mês): temporal / ordinal.
@@ -35,14 +35,14 @@ fig1_scatter_loglog.png
   - Tamanho: número de freguesias do concelho (escala de ÁREA, com legenda).
   - Linha de referência y = x (tracejada) com anotação do que significa.
 
-fig2_heatmap_distrito_ano.png
+fig2_heatmap_district_year.png
   - Heatmap: linhas = 18 distritos (ordenados pelo consumo total), colunas = anos 2021 a 2025,
     valor = consumo total anual (GWh), com os números dentro das células.
   - Paleta SEQUENCIAL de luminância monótona (ex.: 'viridis', 'crest', 'rocket'), nunca arco-íris.
   - Como Lisboa e Porto dominam, usa normalização logarítmica na cor (LogNorm) e explica-o;
     a barra de cor tem de ter título com a unidade.
 
-fig3_desvio_crescimento.png
+fig3_growth_deviation.png
   - Barras horizontais, uma por distrito, ordenadas.
   - Valor = desvio do crescimento do distrito face ao crescimento nacional, em pontos percentuais.
     Crescimento = (consumo de 2025 - média de 2021 a 2024) / média de 2021 a 2024.
@@ -77,14 +77,14 @@ scripts e imagens em `/workspace`.
 {REGRAS_VISUAIS}
 
 CICLO DE TRABALHO:
-1. EXPLORAÇÃO PRIMEIRO (nunca adivinhes os dados): escreve e corre `explorar.py` que imprima
+1. EXPLORAÇÃO PRIMEIRO (nunca adivinhes os dados): escreve e corre `explore.py` que imprima
    .info(), .head(), valores em falta e confirme as colunas e os valores acima.
    Se houver um erro, lê o Traceback, corrige o script e corre outra vez.
-2. Escreve UM único script `gerar_graficos.py` que produz as 3 figuras, e corre-o.
+2. Escreve UM único script `generate_charts.py` que produz as 3 figuras, e corre-o.
    Confirma no terminal que os 3 PNG existem e têm mais de 0 bytes.
 3. Depois de correres o script com sucesso, termina com um resumo curto das conclusões.
    Um auditor de cores e um revisor visual vão avaliar o teu trabalho; se reprovarem,
-   receberás instruções de correção: altera o `gerar_graficos.py`, corre-o outra vez e resume."""
+   receberás instruções de correção: altera o `generate_charts.py`, corre-o outra vez e resume."""
 
 PROMPT_AUDITOR_CORES = f"""És um Auditor de Escalas de Cor para visualização de dados.
 Recebes o CÓDIGO PYTHON de um script que gera 3 figuras. NÃO vês as imagens: analisas o código.

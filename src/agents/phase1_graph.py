@@ -6,8 +6,8 @@ Fluxo:
     Se a auditoria ou o revisor reprovam, o controlo volta ao agente com instruções de correção.
     Há um limite de iterações para cada um dos dois avaliadores.
 
-Correr da raiz do projeto (com o contentor sandbox-analise ativo):
-    python -m src.agents.grafo_fase1
+Correr da raiz do projeto (com o contentor analysis-sandbox ativo):
+    python -m src.agents.phase1_graph
 """
 
 import base64
@@ -20,14 +20,14 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from pydantic import BaseModel, Field
 
-from src.agents.ferramentas_docker import FERRAMENTAS
+from src.agents.docker_tools import FERRAMENTAS
 from src.agents.prompts import PROMPT_AUDITOR_CORES, PROMPT_REVISOR_VISUAL, SYSTEM_PROMPT
 from src.llm import com_reserva
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT / "workspace"
-SAIDA = ROOT / "outputs" / "figures" / "fase1"
-SCRIPT = "gerar_graficos.py"
+SAIDA = ROOT / "outputs" / "figures" / "phase1"
+SCRIPT = "generate_charts.py"
 
 MAX_AUDITORIAS = 2  # máximo de reprovações do auditor de cores
 MAX_REVISOES_VISUAIS = 2  # máximo de reprovações do revisor visual
@@ -260,13 +260,13 @@ construtor.add_conditional_edges("revisor_visual", rota_apos_revisao, {"agente":
 grafo = construtor.compile()
 
 PEDIDO = (
-    "Produz as 3 figuras da Fase 1 descritas no teu prompt, a partir de /data/consumos_limpo.csv. "
+    "Produz as 3 figuras da Fase 1 descritas no teu prompt, a partir de /data/clean_consumption.csv. "
     "Começa por explorar os dados."
 )
 
 
 def exportar_resultados() -> None:
-    """Copia as figuras e o script gerados para outputs/figures/fase1/."""
+    """Copia as figuras e o script gerados para outputs/figures/phase1/."""
     SAIDA.mkdir(parents=True, exist_ok=True)
     copiados = []
     for origem in [*sorted(WORKSPACE.glob("*.png")), WORKSPACE / SCRIPT]:

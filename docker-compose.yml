@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     image: pvd-sandbox
-    container_name: sandbox-analise # nome que o ferramentas_docker.py procura
+    container_name: analysis-sandbox # nome que o docker_tools.py procura
     volumes:
       - ./workspace:/workspace
       - ./data/processed:/data:ro
