@@ -66,9 +66,12 @@ class DiskCache(BaseCache):
         self._conn.commit()
 
 
-def _build(model: str) -> ChatGoogleGenerativeAI:
+def _build(model: str, cache: bool | None = None) -> ChatGoogleGenerativeAI:
     # temperature=0 para respostas o mais determinísticas possível
-    return ChatGoogleGenerativeAI(model=model, temperature=0, timeout=60, max_retries=5)
+    # cache=False desliga a cache neste modelo (útil para pedidos com imagens grandes)
+    return ChatGoogleGenerativeAI(
+        model=model, temperature=0, timeout=60, max_retries=5, cache=cache
+    )
 
 
 def _config() -> str:
@@ -81,15 +84,19 @@ def _config() -> str:
     return model
 
 
-def get_llm(use_cache: bool = True) -> ChatGoogleGenerativeAI:
-    """Devolve o modelo principal (aceita .bind_tools e .with_structured_output)."""
+def get_llm(use_cache: bool = True, cache: bool | None = None) -> ChatGoogleGenerativeAI:
+    """Devolve o modelo principal (aceita .bind_tools e .with_structured_output).
+
+    use_cache: liga a cache global em disco.
+    cache:     False desliga a cache só neste modelo; None segue a cache global.
+    """
     model = _config()
     if use_cache:
         set_llm_cache(DiskCache())
-    return _build(model)
+    return _build(model, cache)
 
 
-def com_reserva(montar):
+def com_reserva(montar, cache: bool | None = None):
     """Aplica `montar` ao modelo principal e ao de reserva e encadeia os dois.
 
     O resultado de `with_fallbacks` não tem .bind_tools nem .with_structured_output,
@@ -99,9 +106,10 @@ def com_reserva(montar):
         avaliador = com_reserva(lambda m: m.with_structured_output(Avaliacao))
 
     Sem GEMINI_FALLBACK_MODEL no .env, devolve só o principal.
+    Com cache=False, estes modelos não usam a cache em disco.
     """
-    principal = montar(get_llm())
+    principal = montar(get_llm(cache=cache))
     reserva = os.getenv("GEMINI_FALLBACK_MODEL")
     if reserva and reserva != os.getenv("GEMINI_MODEL"):
-        return principal.with_fallbacks([montar(_build(reserva))])
+        return principal.with_fallbacks([montar(_build(reserva, cache))])
     return principal
