@@ -5,7 +5,7 @@ venv/
 # Segredos
 .env
 
-# Dados brutos (32 MB, descarregar conforme o README)
+# Dados (grandes; o bruto descarrega-se conforme o README e o processado regenera-se com clean.py)
 data/raw/
 data/processed/
 
@@ -14,8 +14,8 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 
-# Cache de respostas do LLM (opcional, ver nota abaixo)
-# .llm_cache/
+# Cache de respostas do LLM (vai no ZIP da entrega, não no git)
+.llm_cache/
 
 # VS Code e sistema
 .vscode/

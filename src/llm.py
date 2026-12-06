@@ -10,6 +10,7 @@ Variáveis de ambiente (.env):
     GOOGLE_API_KEY         chave da API (obrigatória)
     GEMINI_MODEL           modelo principal (obrigatório)
     GEMINI_FALLBACK_MODEL  modelo de reserva, usado se o principal falhar (opcional)
+    LLM_TIMEOUT            tempo limite de cada pedido, em segundos (opcional, por defeito 240)
 """
 
 import os
@@ -70,7 +71,11 @@ def _build(model: str, cache: bool | None = None) -> ChatGoogleGenerativeAI:
     # temperature=0 para respostas o mais determinísticas possível
     # cache=False desliga a cache neste modelo (útil para pedidos com imagens grandes)
     return ChatGoogleGenerativeAI(
-        model=model, temperature=0, timeout=60, max_retries=5, cache=cache
+        model=model,
+        temperature=0,
+        timeout=int(os.getenv("LLM_TIMEOUT", "240")),  # segundos; pedidos grandes demoram
+        max_retries=3,
+        cache=cache,
     )
 
 
