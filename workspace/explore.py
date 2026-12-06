@@ -1,71 +1,37 @@
 import pandas as pd
 import numpy as np
 
-# Leitura recomendada
-df = pd.read_csv('/data/clean_consumption.csv', 
-                 dtype={'cod_distrito': str, 'cod_concelho': str, 'cod_freguesia': str}, 
-                 parse_dates=['data'])
+df = pd.read_csv('/data/clean_consumption.csv', dtype=dict(cod_distrito=str, cod_concelho=str, cod_freguesia=str), parse_dates=['data'])
+df_5y = df[df['ano'].between(2021, 2025)].copy()
 
-print("--- INFO ---")
-df.info()
+# Fig 2: Heatmap distrito x ano
+dist_ano = df_5y.groupby(['distrito', 'ano'])['energia_ativa'].sum().unstack(fill_value=0) / 1e3 # GWh? Espera: 1 GWh = 1e6 kWh. energia_ativa está em kWh.
+# Vamos verificar a ordem de grandeza: Lisboa total 5 anos ~44.000 GWh. 
+# Se somar 5 anos, por ano Lisboa tem ~8.800 GWh.
+# Vamos calcular por ano:
+dist_ano_gwh = df_5y.groupby(['distrito', 'ano'])['energia_ativa'].sum().unstack(fill_value=0) / 1e6
+print("Consumo anual por distrito (GWh) - Anos 2021-2025:")
+print(dist_ano_gwh.head())
 
-print("\n--- HEAD ---")
-print(df.head())
+# Ordenar distritos por consumo total 2021-2025 (maior em cima no heatmap)
+tot_dist = dist_ano_gwh.sum(axis=1).sort_values(ascending=True) # Ascending para o maior ficar em cima no seaborn heatmap (ou o inverso)
+print("\nOrdem dos distritos (crescente para heatmap):")
+print(tot_dist)
 
-print("\n--- VALORES EM FALTA ---")
-print(df.isnull().sum())
+# Fig 3: Growth deviation 2025 vs 2021-2024
+# Crescimento de 2025 face à média 2021-2024 por distrito
+# Média 2021-2024 por distrito
+med_2124 = df_5y[df_5y['ano'].between(2021, 2024)].groupby('distrito')['energia_ativa'].sum() / 4.0
+tot_2025 = df_5y[df_5y['ano'] == 2025].groupby('distrito')['energia_ativa'].sum()
 
-print("\n--- ANOS DISPONÍVEIS E LINHAS ---")
-print(df['ano'].value_counts().sort_index())
+cresc_dist = (tot_2025 - med_2124) / med_2124 * 100.0
 
-print("\n--- NÍVEL DE TENSÃO ---")
-print(df['nivel_tensao'].value_counts())
+# Crescimento nacional
+med_2124_nat = df_5y[df_5y['ano'].between(2021, 2024)]['energia_ativa'].sum() / 4.0
+tot_2025_nat = df_5y[df_5y['ano'] == 2025]['energia_ativa'].sum()
+cresc_nat = (tot_2025_nat - med_2124_nat) / med_2124_nat * 100.0
 
-print("\n--- DISTRITOS (total únicos) ---")
-print(df['distrito'].unique())
-print(f"Total distritos: {df['distrito'].nunique()}")
-
-print("\n--- E_OUTROS ---")
-print(df['e_outros'].value_counts())
-
-# Testar agregações para cada figura
-print("\n--- TOP DISTRITOS EM CONSUMO TOTAL (2021-2025) ---")
-df_21_25 = df[(df['ano'] >= 2021) & (df['ano'] <= 2025)]
-distrito_totais = df_21_25.groupby('distrito')['energia_ativa'].sum() / 1e6
-print(distrito_totais.sort_values(ascending=False))
-
-print("\n--- FIGURA 1: DADOS 2025 CONCELHOS ---")
-df_2025 = df[(df['ano'] == 2025) & (~df['e_outros'])].copy()
-concelho_nt = df_2025.groupby(['distrito', 'concelho', 'nivel_tensao'])['energia_ativa'].sum().unstack() / 1e6
-print("Exemplo concelhos 2025 pivot:")
-print(concelho_nt.head(10))
-print("Quantos concelhos no pivot:", len(concelho_nt))
-print("Concelhos com valores nulos ou <=0 em Baixa ou Média/Alta/Muito Alta:")
-print((concelho_nt <= 0).sum())
-print(concelho_nt.isna().sum())
-
-# Contagem de freguesias por concelho
-freg_count = df[~df['e_outros']].groupby(['distrito', 'concelho'])['cod_freguesia'].nunique()
-print("Exemplo freguesias por concelho:")
-print(freg_count.head())
-
-print("\n--- FIGURA 2: HEATMAP DISTRITO X ANO (2021-2025) ---")
-heatmap_data = df_21_25.groupby(['distrito', 'ano'])['energia_ativa'].sum().unstack() / 1e6
-print(heatmap_data.head())
-
-print("\n--- FIGURA 3: CRESCIMENTO E DESVIO ---")
-cons_dist_ano = df_21_25.groupby(['distrito', 'ano'])['energia_ativa'].sum().unstack() / 1e6
-media_21_24 = cons_dist_ano[[2021, 2022, 2023, 2024]].mean(axis=1)
-cons_2025 = cons_dist_ano[2025]
-growth_dist = (cons_2025 - media_21_24) / media_21_24
-
-# Total nacional
-total_nacional_ano = df_21_25.groupby('ano')['energia_ativa'].sum() / 1e6
-media_nac_21_24 = total_nacional_ano[[2021, 2022, 2023, 2024]].mean()
-cons_nac_2025 = total_nacional_ano[2025]
-growth_nac = (cons_nac_2025 - media_nac_21_24) / media_nac_21_24
-
-desvio_dist = (growth_dist - growth_nac) * 100 # pontos percentuais
-print(f"Crescimento nacional: {growth_nac*100:.2f}%")
-print("Desvios dos distritos (pp):")
-print(desvio_dist.sort_values(ascending=False))
+desvio = cresc_dist - cresc_nat
+print("\nCrescimento nacional (%):", cresc_nat)
+print("Desvio por distrito (pontos percentuais):")
+print(desvio.sort_values())
