@@ -1,0 +1,10 @@
+services:
+  sandbox:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: pvd-sandbox
+    container_name: sandbox-analise # nome que o ferramentas_docker.py procura
+    volumes:
+      - ./workspace:/workspace
+      - ./data/processed:/data:ro
