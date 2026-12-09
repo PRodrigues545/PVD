@@ -3,165 +3,281 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import matplotlib.lines as mlines
-from matplotlib.colors import LogNorm, TwoSlopeNorm
 import seaborn as sns
+from matplotlib.colors import LogNorm, TwoSlopeNorm
 import textwrap
 
-# Configurações globais de estilo
+# Configuração global
+sns.set_theme(style="whitegrid")
 plt.rcParams['font.sans-serif'] = 'DejaVu Sans'
 plt.rcParams['axes.edgecolor'] = '#cccccc'
 plt.rcParams['axes.linewidth'] = 0.8
 
-def titulo(ax, texto_titulo, texto_subtitulo, largura=90):
+# Função de formatação numérica pt
+def fmt_pt(x, casas=0):
+    return format(x, ",.%df" % casas).replace(",", " ").replace(".", ",")
+
+# Função de título obrigatória
+def titulo(ax, texto_titulo, texto_subtitulo, largura=95):
     linhas = textwrap.wrap(texto_subtitulo, largura)
     ax.annotate("\n".join(linhas), xy=(0, 1), xycoords="axes fraction", xytext=(0, 6), textcoords="offset points", ha="left", va="bottom", fontsize=10.5, color="#444444", linespacing=1.3)
-    ax.set_title("\n".join(textwrap.wrap(texto_titulo, 65)), loc="left", fontsize=14, fontweight="bold", pad=14 + 15 * len(linhas))
+    ax.set_title("\n".join(textwrap.wrap(texto_titulo, 60)), loc="left", fontsize=15, fontweight="bold", pad=14 + 15 * len(linhas))
 
-def fmt_milhares(x, pos):
-    return f"{x:,.0f}".replace(",", " ")
-
-# Carregar dados
+# ---------------------------------------------------------
+# CARREGAR E PREPARAR DADOS
+# ---------------------------------------------------------
 df = pd.read_csv('/data/clean_consumption.csv', dtype=dict(cod_distrito=str, cod_concelho=str, cod_freguesia=str), parse_dates=['data'])
-df_5y = df[df['ano'].between(2021, 2025)].copy()
+df = df[df['ano'].isin([2021, 2022, 2023, 2024, 2025])].copy()
+df['energia_gwh'] = df['energia_ativa'] / 1e6
 
-# ==========================================
-# FIGURA 1: Scatter Log-Log (2025)
-# ==========================================
-df_2025 = df_5y[(df_5y['ano'] == 2025) & (~df_5y['e_outros'])].copy()
-piv_2025 = df_2025.pivot_table(index=['distrito', 'concelho'], columns='nivel_tensao', values='energia_ativa', aggfunc='sum', fill_value=0) / 1e6
-piv_2025.columns = ['Baixa', 'Media_Alta']
-num_freg = df_2025.groupby(['distrito', 'concelho'])['freguesia'].nunique().rename('n_freguesias')
-piv_2025 = piv_2025.join(num_freg).reset_index()
+# ---------------------------------------------------------
+# FIGURA 1: fig1_scatter_loglog.png
+# ---------------------------------------------------------
+df_2025 = df[(df['ano'] == 2025) & (df['e_outros'] == False)].copy()
+piv_2025 = df_2025.pivot_table(index=['cod_distrito', 'distrito', 'cod_concelho', 'concelho'], 
+                                columns='nivel_tensao', values='energia_gwh', aggfunc='sum').reset_index()
+piv_2025.columns.name = None
+piv_2025 = piv_2025.rename(columns={'Baixa': 'baixa', 'Média/Alta/Muito Alta': 'media_alta'})
+piv_2025['baixa'] = piv_2025['baixa'].fillna(0)
+piv_2025['media_alta'] = piv_2025['media_alta'].fillna(0)
 
-excluidos_fig1 = piv_2025[(piv_2025['Baixa'] <= 0) | (piv_2025['Media_Alta'] <= 0)]
-piv_2025 = piv_2025[(piv_2025['Baixa'] > 0) & (piv_2025['Media_Alta'] > 0)]
+freq_count = df_2025.groupby(['cod_distrito', 'cod_concelho'])['freguesia'].nunique().reset_index(name='n_freguesias')
+piv_2025 = piv_2025.merge(freq_count, on=['cod_distrito', 'cod_concelho'])
 
-tot_dist = df_5y.groupby('distrito')['energia_ativa'].sum().sort_values(ascending=False)
-top6 = tot_dist.head(6).index.tolist()
+total_concelhos_raw = len(piv_2025)
+valid_log = piv_2025[(piv_2025['baixa'] > 0) & (piv_2025['media_alta'] > 0)].copy()
+excluidos_fig1 = total_concelhos_raw - len(valid_log)
 
-okabe_ito = {
-    'Lisboa': '#E69F00',   # Laranja
-    'Porto': '#56B4E9',    # Azul claro
-    'Setúbal': '#009E73',  # Verde azulado
-    'Aveiro': '#F0E442',   # Amarelo
-    'Braga': '#0072B2',    # Azul escuro
-    'Coimbra': '#D55E00',  # Vermelho alaranjado
-}
-cinzento_outros = '#999999'
+valid_log['baixa_supera'] = valid_log['baixa'] > valid_log['media_alta']
+pct_baixa_supera = (valid_log['baixa_supera'].sum() / len(valid_log)) * 100
 
-piv_2025['cor_distrito'] = piv_2025['distrito'].apply(lambda d: okabe_ito[d] if d in top6 else cinzento_outros)
+# Top 6 distritos por consumo total 2021-2025
+tot_dist = df.groupby('distrito')['energia_gwh'].sum().reset_index()
+top6_dist = tot_dist.sort_values('energia_gwh', ascending=False).head(6)['distrito'].tolist()
 
-fig, ax = plt.subplots(figsize=(10, 8))
+# Paleta Okabe-Ito para top 6, cinzento para outros
+okabe_ito = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00']
+distrito_palette = {}
+for i, d in enumerate(top6_dist):
+    distrito_palette[d] = okabe_ito[i]
+# Para os outros distritos
+outros_distritos = [d for d in valid_log['distrito'].unique() if d not in top6_dist]
+for d in outros_distritos:
+    distrito_palette[d] = '#999999'
 
-lims = [max(piv_2025['Baixa'].min(), piv_2025['Media_Alta'].min()), max(piv_2025['Baixa'].max(), piv_2025['Media_Alta'].max())]
-ax.plot([1e-2, 1e4], [1e-2, 1e4], color='#aaaaaa', linestyle='--', linewidth=1, zorder=1, label='Consumo igual em ambos os níveis')
+valid_log['cor_distrito'] = valid_log['distrito'].apply(lambda x: distrito_palette[x])
 
-for d in top6:
-    subset = piv_2025[piv_2025['distrito'] == d]
-    ax.scatter(subset['Baixa'], subset['Media_Alta'], s=subset['n_freguesias']*5, color=okabe_ito[d], alpha=0.85, edgecolor='black', linewidth=0.5, label=d, zorder=3)
+fig, ax = plt.subplots(figsize=(9, 7))
 
-subset_outros = piv_2025[~piv_2025['distrito'].isin(top6)]
-ax.scatter(subset_outros['Baixa'], subset_outros['Media_Alta'], s=subset_outros['n_freguesias']*5, color=cinzento_outros, alpha=0.6, edgecolor='black', linewidth=0.4, label='Outros distritos', zorder=2)
+# Mapeamento de tamanho seaborn: area s = 35 + (n - n_min)/(n_max - n_min)*(320 - 35)
+n_min = valid_log['n_freguesias'].min()
+n_max = valid_log['n_freguesias'].max()
+
+sns.scatterplot(
+    data=valid_log,
+    x='baixa',
+    y='media_alta',
+    hue='distrito',
+    palette=distrito_palette,
+    size='n_freguesias',
+    sizes=(35, 320),
+    alpha=0.8,
+    edgecolor='#333333',
+    linewidth=0.5,
+    legend=False,
+    ax=ax
+)
+
+# Linha y = x
+lim_min = min(valid_log['baixa'].min(), valid_log['media_alta'].min()) / 1.5
+lim_max = max(valid_log['baixa'].max(), valid_log['media_alta'].max()) * 1.5
+ax.set_xlim(lim_min, lim_max)
+ax.set_ylim(lim_min, lim_max)
+ax.plot([lim_min, lim_max], [lim_min, lim_max], color='#777777', linestyle='--', linewidth=1, alpha=0.7, zorder=1)
 
 ax.set_xscale('log')
 ax.set_yscale('log')
-ax.set_xlim(0.5, 300)
-ax.set_ylim(0.5, 1000)
 
-ax.xaxis.set_major_formatter(ticker.FuncFormatter(fmt_milhares))
-ax.yaxis.set_major_formatter(ticker.FuncFormatter(fmt_milhares))
+formatter = ticker.FuncFormatter(lambda v, _: fmt_pt(v, 1 if v < 1 else 0))
+ax.xaxis.set_major_formatter(formatter)
+ax.yaxis.set_major_formatter(formatter)
 
-ax.set_xlabel('Consumo anual em Baixa tensão (GWh/ano, escala log)', fontsize=11, fontweight='bold')
-ax.set_ylabel('Consumo anual em Média/Alta/Muito Alta tensão (GWh/ano, escala log)', fontsize=11, fontweight='bold')
+ax.set_xlabel('Consumo anual em Baixa tensão (GWh, escala log)', fontsize=11, fontweight='bold')
+ax.set_ylabel('Consumo anual em Média/Alta/Muito Alta tensão (GWh, escala log)', fontsize=11, fontweight='bold')
 
-titulo(ax, "Concelhos industriais destacam-se no consumo em alta tensão face à baixa tensão", 
-       "Consumo anual por concelho em 2025 (GWh). Linha diagonal indica igualdade entre níveis de tensão. Excluímos 3 concelhos sem registo num dos níveis.")
+titulo(ax, 
+       f"Em {pct_baixa_supera:.1f}% dos concelhos, o consumo em Baixa tensão supera a Média/Alta/Muito Alta", 
+       "Consumo anual por concelho em 2025 (E-REDES). Linha tracejada indica igualdade entre os dois níveis de tensão.")
 
-concelhos_anotar = ['Lisboa', 'Porto', 'Sines', 'Aveiro', 'Palmela', 'Sintra']
-for _, row in piv_2025[piv_2025['concelho'].isin(concelhos_anotar)].iterrows():
-    offset_x, offset_y = 1.15, 1.05
-    if row['concelho'] == 'Lisboa':
-        offset_x, offset_y = 1.15, 0.7
-    elif row['concelho'] == 'Porto':
-        offset_x, offset_y = 1.15, 1.2
-    ax.annotate(row['concelho'], (row['Baixa'], row['Media_Alta']), xytext=(row['Baixa']*offset_x, row['Media_Alta']*offset_y),
-                fontsize=9, fontweight='bold', color='#222222',
-                arrowprops=dict(arrowstyle="-", color='#666666', lw=0.8, connectionstyle="arc3"))
+# Anotações de concelhos (Top 2 total consumo e Top 3 ratio)
+valid_log['total_cons'] = valid_log['baixa'] + valid_log['media_alta']
+valid_log['ratio'] = valid_log['media_alta'] / valid_log['baixa']
 
-handles_cor = [mlines.Line2D([], [], color=okabe_ito[d], marker='o', linestyle='', markersize=8, label=d) for d in top6]
-handles_cor.append(mlines.Line2D([], [], color=cinzento_outros, marker='o', linestyle='', markersize=8, label='Outros distritos'))
+top2_total = valid_log.sort_values('total_cons', ascending=False).head(2)
+top_ratio = valid_log.sort_values('ratio', ascending=False).head(3)
+anotar_df = pd.concat([top2_total, top_ratio]).drop_duplicates(subset=['cod_concelho'])
 
-leg1 = ax.legend(handles=handles_cor, title='Distrito', loc='upper left', frameon=True, facecolor='white', framealpha=0.9, fontsize=9, title_fontsize=10)
-ax.add_artist(leg1)
+for _, row in anotar_df.iterrows():
+    x_val = row['baixa']
+    y_val = row['media_alta']
+    nome = row['concelho']
+    ha_val = 'right' if x_val > 500 else 'left'
+    xy_text_off = (-35, 15) if x_val > 500 else (35, -15)
+    ax.annotate(nome, xy=(x_val, y_val), xytext=xy_text_off, textcoords='offset points',
+                ha=ha_val, va='center', fontsize=9, fontweight='bold', color='#222222',
+                bbox=dict(boxstyle='round,pad=0.2', facecolor='#ffffff', edgecolor='#aaaaaa', alpha=0.8),
+                arrowprops=dict(arrowstyle='-', color='#555555', lw=0.8))
 
-plt.tight_layout(rect=[0, 0, 1, 0.93])
-plt.savefig('/workspace/fig1_scatter_loglog.png', dpi=200)
+# Legenda de tamanho manual
+sizes_leg = [n_min, int((n_min + n_max)/2), n_max]
+handles_size = []
+for s_val in sizes_leg:
+    area = 35 + (s_val - n_min) / (n_max - n_min) * (320 - 35)
+    ms = area ** 0.5
+    handles_size.append(mlines.Line2D([], [], color='#777777', marker='s', linestyle='', markersize=ms, label=f'{s_val} freguesias'))
+
+leg = ax.legend(handles=handles_size, title="N.º de freguesias", loc="upper left", bbox_to_anchor=(1.02, 1), frameon=True, fontsize=9, title_fontsize=9.5)
+ax.add_artist(leg)
+
+ax.annotate(f"Nota: Excluem-se {excluidos_fig1} concelhos com consumo nulo num dos níveis de tensão. Cores identificam os 6 distritos com maior consumo total (2021-2025).", 
+            xy=(0, 0), xycoords='axes fraction', xytext=(0, -65), textcoords='offset points', ha='left', va='top', fontsize=8.5, color='#555555')
+
+plt.tight_layout()
+plt.savefig('/workspace/fig1_scatter_loglog.png', dpi=200, bbox_inches='tight')
 plt.close()
 
 
-# ==========================================
-# FIGURA 2: Heatmap Distrito x Ano
-# ==========================================
-dist_ano_gwh = df_5y.groupby(['distrito', 'ano'])['energia_ativa'].sum().unstack(fill_value=0) / 1e6
-tot_dist_fig2 = dist_ano_gwh.sum(axis=1).sort_values(ascending=False)
-dist_ano_gwh = dist_ano_gwh.loc[tot_dist_fig2.index]
+# ---------------------------------------------------------
+# FIGURA 2: fig2_heatmap_district_year.png
+# ---------------------------------------------------------
+piv_heatmap = df.pivot_table(index='distrito', columns='ano', values='energia_gwh', aggfunc='sum')
+tot_dist_fig2 = df.groupby('distrito')['energia_gwh'].sum().sort_values(ascending=False)
+piv_heatmap = piv_heatmap.loc[tot_dist_fig2.index]
 
-fig, ax = plt.subplots(figsize=(10, 8))
+total_geral = df['energia_gwh'].sum()
+lisboa_porto = piv_heatmap.loc[['Lisboa', 'Porto']].sum().sum()
+peso_lp = (lisboa_porto / total_geral) * 100
 
-sns.heatmap(dist_ano_gwh, annot=True, fmt=".0f", cmap='mako', norm=LogNorm(vmin=dist_ano_gwh.values.min(), vmax=dist_ano_gwh.values.max()),
-            cbar_kws={'label': 'Consumo anual (GWh, escala log)'}, ax=ax, linewidths=0.5, linecolor='white')
+vmin = piv_heatmap.min().min()
+vmax = piv_heatmap.max().max()
+
+fig, ax = plt.subplots(figsize=(9, 7))
+
+# Dataframe de texto formatado (usando map em vez de applymap)
+annot_df = piv_heatmap.map(lambda v: fmt_pt(v, 0))
+
+sns.heatmap(
+    piv_heatmap,
+    cmap='crest',
+    norm=LogNorm(vmin=vmin, vmax=vmax),
+    annot=annot_df,
+    fmt='',
+    cbar_kws={'label': 'Consumo anual (GWh, escala log)'},
+    linewidths=0.5,
+    linecolor='#ffffff',
+    ax=ax
+)
 
 ax.set_xlabel('Ano', fontsize=11, fontweight='bold')
 ax.set_ylabel('Distrito', fontsize=11, fontweight='bold')
 
-titulo(ax, "Lisboa e Porto lideram o consumo elétrico nacional, com estabilidade entre 2021 e 2025",
-       "Consumo anual total por distrito (GWh). Valores anotados nas células. Escala de cor logarítmica devido à assimetria territorial.")
+titulo(ax,
+       f"Lisboa e Porto concentram {peso_lp:.1f}% da energia faturada em Portugal continental (2021-2025)",
+       "Consumo anual total por distrito (GWh), ordenados por volume total decrescente. Escala de cores logarítmica.")
 
-plt.tight_layout(rect=[0, 0, 1, 0.93])
-plt.savefig('/workspace/fig2_heatmap_district_year.png', dpi=200)
+cbar = ax.collections[0].colorbar
+cbar.ax.yaxis.set_minor_locator(ticker.NullLocator())
+cbar.ax.yaxis.set_minor_formatter(ticker.NullFormatter())
+cbar_ticks = [t for t in [400, 800, 1500, 3000, 6000, 10000] if vmin <= t <= vmax]
+cbar.set_ticks(cbar_ticks)
+cbar.set_ticklabels([fmt_pt(t, 0) for t in cbar_ticks])
+
+ax.annotate("Nota: Valores em GWh por distrito e ano, incluindo todas as categorias e freguesias. Ordenação decrescente pelo total acumulado no período.",
+            xy=(0, 0), xycoords='axes fraction', xytext=(0, -55), textcoords='offset points', ha='left', va='top', fontsize=8.5, color='#555555')
+
+plt.tight_layout()
+plt.savefig('/workspace/fig2_heatmap_district_year.png', dpi=200, bbox_inches='tight')
 plt.close()
 
 
-# ==========================================
-# FIGURA 3: Growth Deviation (Desvio de Crescimento)
-# ==========================================
-med_2124 = df_5y[df_5y['ano'].between(2021, 2024)].groupby('distrito')['energia_ativa'].sum() / 4.0
-tot_2025 = df_5y[df_5y['ano'] == 2025].groupby('distrito')['energia_ativa'].sum()
-cresc_dist = (tot_2025 - med_2124) / med_2124 * 100.0
+# ---------------------------------------------------------
+# FIGURA 3: fig3_growth_deviation.png
+# ---------------------------------------------------------
+cons_dist_ano = df.groupby(['distrito', 'ano'])['energia_gwh'].sum().unstack()
+media_21_24 = cons_dist_ano[[2021, 2022, 2023, 2024]].mean(axis=1)
+cons_2025 = cons_dist_ano[2025]
+crescimento_dist = ((cons_2025 - media_21_24) / media_21_24) * 100
 
-med_2124_nat = df_5y[df_5y['ano'].between(2021, 2024)]['energia_ativa'].sum() / 4.0
-tot_2025_nat = df_5y[df_5y['ano'] == 2025]['energia_ativa'].sum()
-cresc_nat = (tot_2025_nat - med_2124_nat) / med_2124_nat * 100.0
+cons_nac_ano = df.groupby('ano')['energia_gwh'].sum()
+media_nac_21_24 = cons_nac_ano[[2021, 2022, 2023, 2024]].mean()
+cons_nac_2025 = cons_nac_ano[2025]
+crescimento_nac = ((cons_nac_2025 - media_nac_21_24) / media_nac_21_24) * 100
 
-desvio = (cresc_dist - cresc_nat).sort_values()
+desvio_dist = crescimento_dist - crescimento_nac
+desvio_df = desvio_dist.reset_index(name='desvio')
+desvio_df = desvio_df.sort_values('desvio', ascending=False)
 
-fig, ax = plt.subplots(figsize=(10, 9))
+max_desv_pos = desvio_df.iloc[0]['distrito']
+max_desv_pos_val = desvio_df.iloc[0]['desvio']
+max_desv_neg = desvio_df.iloc[-1]['distrito']
+max_desv_neg_val = desvio_df.iloc[-1]['desvio']
 
-norm = TwoSlopeNorm(vcenter=0, vmin=desvio.min(), vmax=desvio.max())
-cmap = plt.get_cmap('vlag')
-colors = [cmap(norm(val)) for val in desvio.values]
+norm_div = TwoSlopeNorm(vcenter=0, vmin=desvio_df['desvio'].min(), vmax=desvio_df['desvio'].max())
+cmap_div = sns.color_palette("vlag", as_cmap=True)
 
-bars = ax.barh(desvio.index, desvio.values, color=colors, edgecolor='#444444', linewidth=0.6)
-ax.axvline(0, color='#333333', linewidth=1.2, linestyle='-', zorder=3)
+district_palette_fig3 = {}
+for _, row in desvio_df.iterrows():
+    district_palette_fig3[row['distrito']] = cmap_div(norm_div(row['desvio']))
 
-for bar, val in zip(bars, desvio.values):
-    width = bar.get_width()
-    ha = 'left' if width >= 0 else 'right'
-    offset = 0.3 if width >= 0 else -0.3
-    ax.text(width + offset, bar.get_y() + bar.get_height()/2., f"{val:+.1f} pp",
-            ha=ha, va='center', fontsize=9.5, color='#333333', fontweight='bold')
+fig, ax = plt.subplots(figsize=(9, 8))
 
+sns.barplot(
+    data=desvio_df,
+    x='desvio',
+    y='distrito',
+    hue='distrito',
+    palette=district_palette_fig3,
+    order=desvio_df['distrito'].tolist(),
+    orient='h',
+    legend=False,
+    edgecolor='#555555',
+    linewidth=0.6,
+    ax=ax
+)
+
+ax.axvline(0, color='#333333', linestyle='-', linewidth=1, zorder=2)
+
+val_min = desvio_df['desvio'].min()
+val_max = desvio_df['desvio'].max()
+amplitude = val_max - val_min
+xmin = min(0, val_min) - 0.20 * amplitude
+xmax = max(0, val_max) + 0.20 * amplitude
+ax.set_xlim(xmin, xmax)
+
+ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: fmt_pt(v, 1) + " p.p."))
 ax.set_xlabel('Desvio face à média de crescimento nacional (pontos percentuais)', fontsize=11, fontweight='bold')
 ax.set_ylabel('Distrito', fontsize=11, fontweight='bold')
 
-max_abs = max(abs(desvio.min()), abs(desvio.max()))
-ax.set_xlim(-max_abs * 1.3, max_abs * 1.3)
+titulo(ax,
+       f"Castelo Branco lidera com maior desvio positivo (+{max_desv_pos_val:.1f} p.p.) e Aveiro o negativo ({max_desv_neg_val:.1f} p.p.)",
+       "Desvio em pontos percentuais (p.p.) entre o crescimento do consumo em 2025 (vs. média 2021-2024) e o crescimento nacional.")
 
-titulo(ax, "Crescimento do consumo em 2025 diverge acentuadamente entre o interior dinâmico e o litoral industrial",
-       f"Desvio percentual do crescimento em 2025 (face à média 2021-2024) comparado com a média nacional (+{cresc_nat:.1f}%).")
+for p in ax.patches:
+    width = p.get_width()
+    y_pos = p.get_y() + p.get_height() / 2.0
+    if np.isnan(width):
+        continue
+    offset_x = 6 if width >= 0 else -6
+    ha_pos = 'left' if width >= 0 else 'right'
+    val_str = fmt_pt(width, 1) + " p.p."
+    ax.annotate(val_str, xy=(width, y_pos), xytext=(offset_x, 0), textcoords='offset points',
+                ha=ha_pos, va='center', fontsize=9, fontweight='bold', color='#333333')
 
-plt.tight_layout(rect=[0, 0, 1, 0.93])
-plt.savefig('/workspace/fig3_growth_deviation.png', dpi=200)
+ax.annotate("Nota: Crescimento nacional de referência em 2025: +5,27% face à média 2021-2024. Valores ordenados por desvio decrescente.",
+            xy=(0, 0), xycoords='axes fraction', xytext=(0, -55), textcoords='offset points', ha='left', va='top', fontsize=8.5, color='#555555')
+
+plt.tight_layout()
+plt.savefig('/workspace/fig3_growth_deviation.png', dpi=200, bbox_inches='tight')
 plt.close()
 
-print("Todas as figuras regeneradas com sucesso após ajuste do layout (rect=[0, 0, 1, 0.93]).")
+print("Todas as figuras geradas com sucesso!")

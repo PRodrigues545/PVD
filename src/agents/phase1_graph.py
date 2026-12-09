@@ -2,9 +2,9 @@
 
 Fluxo:
     START -> agente <-> ferramentas (Docker)
-    agente (sem chamadas a ferramentas) -> auditoria_cores -> revisor_visual -> END
-    Se a auditoria ou o revisor reprovam, o controlo volta ao agente com instruções de correção.
-    Há um limite de iterações para cada um dos dois avaliadores.
+    agente (sem chamadas a ferramentas) -> validador_codigo -> auditoria_cores -> revisor_visual -> END
+    Se o validador, a auditoria ou o revisor reprovam, o controlo volta ao agente com instruções de correção.
+    Há um limite de iterações para cada um dos três avaliadores.
     Falhas temporárias da API (503, 504) são repetidas com espera crescente (RetryPolicy).
 
 Correr da raiz do projeto (com o contentor analysis-sandbox ativo):
@@ -22,6 +22,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 from pydantic import BaseModel, Field
 
+from src.agents.code_checks import verificar_codigo
 from src.agents.docker_tools import FERRAMENTAS
 from src.agents.prompts import PROMPT_AUDITOR_CORES, PROMPT_REVISOR_VISUAL, SYSTEM_PROMPT
 from src.llm import com_reserva
@@ -32,8 +33,9 @@ SAIDA = ROOT / "outputs" / "figures" / "phase1"
 SAIDA_SCRIPTS = ROOT / "outputs" / "scripts" / "phase1"
 SCRIPT = "generate_charts.py"
 
+MAX_VALIDACOES_CODIGO = 3  # máximo de reprovações do validador de código
 MAX_AUDITORIAS = 2  # máximo de reprovações do auditor de cores
-MAX_REVISOES_VISUAIS = 3  # máximo de reprovações do revisor visual
+MAX_REVISOES_VISUAIS = 4  # máximo de reprovações do revisor visual
 
 # Repetição de um nó quando o LLM falha (sobrecarga, tempo limite): espera 5, 10, 20, 40 s
 RETRY = RetryPolicy(
@@ -49,8 +51,10 @@ RETRY = RetryPolicy(
 # Estado e esquemas estruturados
 # --------------------------------------------------------------------------------------
 class Estado(MessagesState):
+    aprovado_codigo: bool
     aprovado_cores: bool
     aprovado_visualmente: bool
+    tentativas_codigo: int
     tentativas_cores: int
     tentativas_visuais: int
 
@@ -102,6 +106,46 @@ def no_agente(state: Estado):
 
 
 no_ferramentas = ToolNode(FERRAMENTAS)
+
+
+def no_validador_codigo(state: Estado):
+    """Verificação determinística (sem LLM): o script cumpre as regras de src/agents/code_checks.py?"""
+    tentativa = state.get("tentativas_codigo", 0) + 1
+    caminho = WORKSPACE / SCRIPT
+
+    if not caminho.exists():
+        return {
+            "messages": [
+                HumanMessage(
+                    content=f"[VALIDADOR DE CÓDIGO]: não encontrei {SCRIPT} em /workspace. "
+                    "Cria-o com guardar_script_python e corre-o."
+                )
+            ],
+            "aprovado_codigo": False,
+            "tentativas_codigo": tentativa,
+        }
+
+    codigo = caminho.read_text(encoding="utf-8")
+    print(f"\n{'=' * 70}\n[VALIDADOR DE CÓDIGO] a verificar {SCRIPT} (tentativa {tentativa})\n{'=' * 70}")
+
+    falhas = verificar_codigo(codigo)
+
+    if not falhas:
+        print("[VALIDADOR DE CÓDIGO] -> APROVADO\n")
+        return {"aprovado_codigo": True, "tentativas_codigo": 0}
+
+    for falha in falhas:
+        print(f"  - {falha}")
+    print("[VALIDADOR DE CÓDIGO] -> REPROVADO\n")
+
+    feedback = HumanMessage(
+        content=(
+            f"[VALIDAÇÃO DE CÓDIGO REPROVADA - tentativa {tentativa}/{MAX_VALIDACOES_CODIGO}]\n"
+            + "\n".join(f"- {f}" for f in falhas)
+            + f"\n\nAltera '{SCRIPT}', corre-o outra vez para sobrescrever os PNG e resume."
+        )
+    )
+    return {"messages": [feedback], "aprovado_codigo": False, "tentativas_codigo": tentativa}
 
 
 def no_auditoria_cores(state: Estado):
@@ -230,10 +274,19 @@ def no_revisor_visual(state: Estado):
 # --------------------------------------------------------------------------------------
 # Arestas condicionais
 # --------------------------------------------------------------------------------------
-def rota_apos_agente(state: Estado) -> Literal["ferramentas", "auditoria_cores"]:
+def rota_apos_agente(state: Estado) -> Literal["ferramentas", "validador_codigo"]:
     if state["messages"][-1].tool_calls:
         return "ferramentas"
-    return "auditoria_cores"
+    return "validador_codigo"
+
+
+def rota_apos_validacao(state: Estado) -> Literal["agente", "auditoria_cores"]:
+    if state.get("aprovado_codigo", False):
+        return "auditoria_cores"
+    if state.get("tentativas_codigo", 0) >= MAX_VALIDACOES_CODIGO:
+        print("[VALIDADOR DE CÓDIGO] limite de reprovações atingido; a seguir para a auditoria de cores.")
+        return "auditoria_cores"
+    return "agente"
 
 
 def rota_apos_auditoria(state: Estado) -> Literal["agente", "revisor_visual"]:
@@ -260,12 +313,14 @@ def rota_apos_revisao(state: Estado) -> Literal["agente", "__end__"]:
 construtor = StateGraph(Estado)
 construtor.add_node("agente", no_agente, retry_policy=RETRY)
 construtor.add_node("ferramentas", no_ferramentas)
+construtor.add_node("validador_codigo", no_validador_codigo)
 construtor.add_node("auditoria_cores", no_auditoria_cores, retry_policy=RETRY)
 construtor.add_node("revisor_visual", no_revisor_visual, retry_policy=RETRY)
 
 construtor.add_edge(START, "agente")
 construtor.add_conditional_edges("agente", rota_apos_agente)
 construtor.add_edge("ferramentas", "agente")
+construtor.add_conditional_edges("validador_codigo", rota_apos_validacao)
 construtor.add_conditional_edges("auditoria_cores", rota_apos_auditoria)
 construtor.add_conditional_edges("revisor_visual", rota_apos_revisao, {"agente": "agente", "__end__": END})
 
@@ -314,10 +369,11 @@ if __name__ == "__main__":
     for evento in grafo.stream(
         {
             "messages": [HumanMessage(content=PEDIDO)],
+            "tentativas_codigo": 0,
             "tentativas_cores": 0,
             "tentativas_visuais": 0,
         },
-        config={"recursion_limit": 100},
+        config={"recursion_limit": 150},
         stream_mode="values",
     ):
         evento["messages"][-1].pretty_print()
@@ -327,6 +383,7 @@ if __name__ == "__main__":
 
     if ultimo is not None:
         print("\nResumo da validação:")
+        print(f"  Código aprovado:  {ultimo.get('aprovado_codigo', False)}")
         print(f"  Cores aprovadas:  {ultimo.get('aprovado_cores', False)}")
         print(f"  Visual aprovado:  {ultimo.get('aprovado_visualmente', False)}")
         if not ultimo.get("aprovado_visualmente", False):
