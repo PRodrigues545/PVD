@@ -28,9 +28,9 @@ CACHE_DIR = ROOT / ".llm_cache"
 CACHE_DB = CACHE_DIR / "cache.db"
 
 
-# -------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 # Cache em disco (SQLite), sem depender do langchain-community
-# -------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------
 class DiskCache(BaseCache):
     """Guarda as respostas do LLM em SQLite, para repetir execuções sem voltar a pagar/esperar."""
 
