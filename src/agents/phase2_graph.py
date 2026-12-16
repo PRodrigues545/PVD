@@ -505,9 +505,13 @@ def exportar_resultados() -> None:
     if final.exists():
         shutil.copy2(final, SAIDA / SCRIPT)
 
-    scripts = [p.name for p in sorted(WORKSPACE.glob("*.py"))]
-    for py in WORKSPACE.glob("*.py"):
-        shutil.copy2(py, SAIDA_SCRIPTS / py.name)
+    # Só os scripts que fazem parte do fluxo (perfil e figuras); os rascunhos do agente (explore.py, etc.) ficam de fora.
+    scripts = []
+    for nome in ("profiler.py", SCRIPT):
+        origem = WORKSPACE / nome
+        if origem.exists():
+            shutil.copy2(origem, SAIDA_SCRIPTS / nome)
+            scripts.append(nome)
 
     print(f"\nFiguras exportadas para {SAIDA}: {figuras}")
     print(f"Scripts exportados para {SAIDA_SCRIPTS}: {scripts}")

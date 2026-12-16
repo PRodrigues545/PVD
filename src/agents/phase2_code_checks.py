@@ -40,6 +40,8 @@ PROIBIDO = {
     "plt.pie(": "Não uses gráficos circulares.",
     "subplots_adjust(": "Não uses subplots_adjust: usa plt.tight_layout() e savefig(..., bbox_inches=\"tight\").",
     "projection=\"3d\"": "Sem gráficos 3D.",
+    "ascending=True": "Ordena sempre do maior para o menor (ascending=False): o maior fica em cima.",
+    "}%": "Escreve as percentagens com espaço antes do símbolo: {valor} %, nunca {valor}%.",
 }
 
 PALETAS_PROIBIDAS = re.compile(r"\b(jet|rainbow|hsv|Spectral|gist_rainbow|nipy_spectral|turbo)\b")
@@ -94,6 +96,13 @@ def verificar_codigo_fase2(codigo: str, plano: list[dict]) -> list[str]:
         arvore = ast.parse(codigo)
     except SyntaxError as erro:
         return falhas + [f"O script tem um erro de sintaxe: {erro}"]
+
+    n_prints = sum(1 for no in ast.walk(arvore) if isinstance(no, ast.Call) and _nome_chamada(no) == "print")
+    if n_prints < 6:
+        falhas.append(
+            f"Imprime os valores de cada título com print() (um por figura, no mínimo 6; encontrei {n_prints}): "
+            "o resumo final só pode citar números impressos."
+        )
 
     atribuicoes = {}
     for no in ast.walk(arvore):

@@ -81,23 +81,36 @@ def ridgeline(ax, grupos, cor="#0072B2", sobreposicao=2.2, xs_n=400):
 
 def treemap_aninhado(ax, tabela, cores):
     """tabela: DataFrame (linhas = categorias exteriores, colunas = interiores), valores positivos.
-    Devolve a lista de categorias exteriores sem rótulo (retângulos pequenos)."""
+    A divisão interior segue sempre a mesma direção (colunas da esquerda para a direita), por isso a largura
+    de cada cor é comparável entre distritos. Desenha a legenda dos níveis (fora do eixo) e escreve o nome e a
+    percentagem só onde o texto cabe no retângulo. Devolve a lista de textos 'Nome (x,x %)' dos distritos
+    sem rótulo."""
     totais = tabela.sum(axis=1).sort_values(ascending=False)
+    niveis = list(tabela.columns)
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
     ax.axis("off")
     ext = squarify.squarify(squarify.normalize_sizes(totais.values, 100, 100), 0, 0, 100, 100)
-    sem_rotulo = []
-    for (nome, tot), r in zip(totais.items(), ext):
-        sub = tabela.loc[nome].sort_values(ascending=False)
-        inner = squarify.squarify(squarify.normalize_sizes(sub.values, r["dx"], r["dy"]), r["x"], r["y"], r["dx"], r["dy"])
-        for (nivel, v), s in zip(sub.items(), inner):
-            ax.add_patch(Rectangle((s["x"], s["y"]), s["dx"], s["dy"], fc=cores[nivel], ec="white", lw=0.8))
+    for nome, r in zip(totais.index, ext):
+        x = r["x"]
+        for nivel in niveis:
+            larg = r["dx"] * tabela.loc[nome, nivel] / totais[nome]
+            ax.add_patch(Rectangle((x, r["y"]), larg, r["dy"], fc=cores[nivel], ec="white", lw=0.8))
+            x += larg
         ax.add_patch(Rectangle((r["x"], r["y"]), r["dx"], r["dy"], fill=False, ec="#222222", lw=1.3))
-        if r["dx"] >= 9 and r["dy"] >= 7:
-            ax.text(r["x"] + r["dx"] / 2, r["y"] + r["dy"] / 2, nome + "\n" + fmt_pt(100 * tot / totais.sum(), 1) + " %", ha="center", va="center", fontsize=9, fontweight="bold", color="#111111", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
-        else:
-            sem_rotulo.append(nome)
+    ax.legend(handles=[Rectangle((0, 0), 1, 1, fc=cores[n], ec="white") for n in niveis], labels=niveis, title="Nível de tensão", loc="upper left", bbox_to_anchor=(1.01, 1), frameon=True, fontsize=10)
+    ax.figure.tight_layout()
+    ax.figure.canvas.draw()
+    renderer = ax.figure.canvas.get_renderer()
+    sem_rotulo = []
+    for nome, r in zip(totais.index, ext):
+        pct = fmt_pt(100 * totais[nome] / totais.sum(), 1)
+        txt = ax.text(r["x"] + r["dx"] / 2, r["y"] + r["dy"] / 2, nome + "\n" + pct + " %", ha="center", va="center", fontsize=8, fontweight="bold", color="#111111", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+        caixa = txt.get_window_extent(renderer)
+        (x0, y0), (x1, y1) = ax.transData.transform([(r["x"], r["y"]), (r["x"] + r["dx"], r["y"] + r["dy"])])
+        if caixa.width > 0.85 * abs(x1 - x0) or caixa.height > 0.85 * abs(y1 - y0):
+            txt.remove()
+            sem_rotulo.append(nome + " (" + pct + " %)")
     return sem_rotulo
 '''
 
@@ -114,7 +127,7 @@ FIGURAS = (
     "ax.set_ylim(0, valor_máximo * 1.12). Título de exemplo: o crescimento percentual entre o primeiro e o "
     "último ano (calculado; o número de anos também é calculado).\n"
     "Q2) fig5_districts.png - DOT PLOT: consumo de 2025 por distrito (GWh), distritos ordenados do maior para o "
-    "menor (order = lista ordenada). sns.pointplot(data=d25, x=\"gwh\", y=\"distrito\", order=ordem, "
+    "menor (d25 = d25.sort_values(by=\"gwh\", ascending=False) e order = d25[\"distrito\"].tolist(): o maior fica em cima). sns.pointplot(data=d25, x=\"gwh\", y=\"distrito\", order=ordem, "
     "linestyle=\"none\", color=\"#0072B2\", markers=\"o\", ax=ax). Valor à direita de cada ponto (annotate com "
     "xytext=(8, 0), ha=\"left\"). Eixo x de 0 a máximo * 1.12. Título de exemplo: a parte do consumo dos dois "
     "maiores distritos.\n"
@@ -124,7 +137,8 @@ FIGURAS = (
     "janeiro a dezembro com rótulos Jan a Dez. sns.heatmap(piv, cmap=\"crest\", annot=texto, fmt=\"\", "
     "annot_kws={\"fontsize\": 8}, linewidths=0.4, linecolor=\"white\", cbar_kws={\"label\": \"% do consumo anual\", "
     "\"shrink\": 0.8}, ax=ax), com texto = DataFrame de texto gerado com fmt_pt(x, 1). Título de exemplo: o mês "
-    "com maior peso médio e o seu valor.\n"
+    "com maior peso médio e o seu valor; o nome do mês no título é o nome completo (Janeiro, Fevereiro, ...), tirado de uma lista indexada "
+    "pelo número do mês calculado nos dados e nunca escrito à mão; as abreviações Jan a Dez só nas colunas.\n"
     "Q4) fig7_distribution.png - HISTOGRAMA COM DENSIDADE: consumo anual por concelho em 2025 (GWh, soma dos "
     "dois níveis de tensão, só concelhos reais). sns.histplot(data=conc25, x=\"gwh\", log_scale=True, kde=True, "
     "bins=20, color=\"#0072B2\", edgecolor=\"white\", ax=ax) (log_scale=True só se o plano indicar escala_log). "
@@ -137,12 +151,14 @@ FIGURAS = (
     "em valores reais; escreve o rótulo \"Consumo anual por concelho (GWh, escala log)\". Título de exemplo: "
     "a mediana mais alta e a mais baixa, com os distritos.\n"
     "Q6) fig9_composition.png - TREEMAP ANINHADO: área de cada distrito proporcional ao seu consumo "
-    "2021-2025, repartida dentro de cada distrito pelo nível de tensão. Usa treemap_aninhado(ax, tab, cores) "
+    "2021-2025, repartida dentro de cada distrito pelo nível de tensão (a Baixa fica sempre à esquerda, "
+    "por isso a largura de cada cor é comparável entre distritos). Usa treemap_aninhado(ax, tab, cores) "
     "com tab = soma de gwh por (distrito, nivel_tensao) em colunas e cores = {\"Baixa\": \"#0072B2\", "
-    "\"Média/Alta/Muito Alta\": \"#E69F00\"}. Legenda dos dois níveis fora do eixo "
-    "(loc=\"upper left\", bbox_to_anchor=(1.01, 1)) com handles Rectangle. Se a função devolver distritos sem "
-    "rótulo, lista-os numa nota com nota(ax, ...); se não devolver nenhum, não escrevas a nota. Título de "
-    "exemplo: o peso da Baixa tensão no consumo total.\n"
+    "\"Média/Alta/Muito Alta\": \"#E69F00\"}. A função desenha a legenda e os rótulos: NÃO chames "
+    "ax.legend() nem ax.text() nesta figura e não alteres a função. Chama titulo() ANTES de "
+    "treemap_aninhado(). Se a função devolver distritos sem rótulo (não cabem no retângulo), lista-os numa "
+    "nota com nota(ax, \"Sem rótulo por falta de espaço: \" + \", \".join(sem_rotulo) + \".\"); se não "
+    "devolver nenhum, não escrevas a nota. Título de exemplo: o peso da Baixa tensão no consumo total.\n"
     "OUTRAS GEOMETRIAS (só se o plano as pedir): violin = sns.violinplot(data, x=grupo, y=valor, "
     "inner=\"quartile\", cut=0, ax=ax); boxplot = sns.boxplot(data, x, y, ax=ax); dot_plot_topn = o dot plot "
     "só com os 25 maiores e uma nota com o número de categorias omitidas; barras_agrupadas = sns.barplot com "
@@ -169,11 +185,13 @@ REGRAS = (
     "- Não descrevas cores em texto (título, subtítulo, nota): nada de 'azul indica...'.\n"
     "- Escala logarítmica nas distribuições muito assimétricas, com os ticks em valores reais.\n"
     "- Ordena categorias por valor, não alfabeticamente (exceto em tempo e meses).\n"
+    "- Ordena sempre do maior para o menor (ascending=False): o maior fica em cima. Nunca uses ascending=True.\n"
+    "- Percentagens com espaço antes do símbolo: {valor} %, nunca {valor}%.\n"
     "- Os dados só distinguem 'Baixa' e 'Média/Alta/Muito Alta' tensão: não os chames doméstico, comercial "
     "ou industrial.\n"
     "- Todo o número escrito em títulos, subtítulos e notas vem de variáveis calculadas no script, em "
     "f-strings. Nunca escrevas números à mão (nem 'em 4 anos': calcula-o). Imprime os valores antes de "
-    "escreveres os títulos. Afirma só o que os números mostram: sem explicações causais, geográficas ou de "
+    "escreveres os títulos, com um print() por figura (no mínimo 6 print() no script), por exemplo print(f\"Q1: crescimento {x:.2f} %\"). Afirma só o que os números mostram: sem explicações causais, geográficas ou de "
     "atividade que os dados não mostrem.\n"
     "- Formatação numérica única em TODAS as figuras: milhares separados e vírgula decimal, com fmt_pt, "
     "definida abaixo. Nunca :.1f ou :,.0f dentro de f-strings de títulos, porque escrevem o ponto decimal. "
@@ -277,7 +295,8 @@ PROMPT_REVISOR_VISUAL = (
     "que se sobrepõem entre si ou a dados; (9) cor usada para categorias sem legenda; (10) colorbar sem "
     "rótulo ou com ticks sobrepostos; (11) números dentro das células do heatmap ilegíveis ou cortados; "
     "(12) ridgeline: nomes de distritos cortados ou curvas cortadas pela margem do gráfico; (13) treemap: "
-    "nomes que ultrapassam o retângulo do distrito ou rótulos sobrepostos; (14) mais de metade da largura "
+    "nomes que ultrapassam o retângulo do distrito ou rótulos sobrepostos (um rótulo que atravessa a fronteira "
+    "entre as duas cores do mesmo distrito não é defeito, nem os distritos listados na nota por falta de espaço); (14) mais de metade da largura "
     "da imagem em branco; (15) ticks do eixo colados ou sobrepostos.\n"
     "Só reportes defeitos que vês realmente na imagem e indica a figura e a posição. Não avalies a escolha da "
     "geometria, se uma escala é linear ou logarítmica pela aparência, nem a correção dos números ou das "

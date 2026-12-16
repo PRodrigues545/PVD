@@ -8,6 +8,12 @@ from matplotlib import ticker
 from matplotlib.patches import Rectangle
 from scipy.stats import gaussian_kde
 
+# Configuração global
+sns.set_theme(style="whitegrid")
+plt.rcParams['font.sans-serif'] = 'DejaVu Sans'
+plt.rcParams['axes.edgecolor'] = '#cccccc'
+plt.rcParams['axes.linewidth'] = 0.8
+
 def fmt_pt(x, casas=0):
     x = round(x, casas) + 0.0
     return format(x, ",.%df" % casas).replace(",", "\u00a0").replace(".", ",").replace("-", "\u2212")
@@ -41,166 +47,199 @@ def ridgeline(ax, grupos, cor="#0072B2", sobreposicao=2.2, xs_n=400):
 
 def treemap_aninhado(ax, tabela, cores):
     totais = tabela.sum(axis=1).sort_values(ascending=False)
+    niveis = list(tabela.columns)
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
     ax.axis("off")
     ext = squarify.squarify(squarify.normalize_sizes(totais.values, 100, 100), 0, 0, 100, 100)
-    sem_rotulo = []
-    for (nome, tot), r in zip(totais.items(), ext):
-        sub = tabela.loc[nome].sort_values(ascending=False)
-        inner = squarify.squarify(squarify.normalize_sizes(sub.values, r["dx"], r["dy"]), r["x"], r["y"], r["dx"], r["dy"])
-        for (nivel, v), s in zip(sub.items(), inner):
-            ax.add_patch(Rectangle((s["x"], s["y"]), s["dx"], s["dy"], fc=cores[nivel], ec="white", lw=0.8))
+    for nome, r in zip(totais.index, ext):
+        x = r["x"]
+        for nivel in niveis:
+            larg = r["dx"] * tabela.loc[nome, nivel] / totais[nome]
+            ax.add_patch(Rectangle((x, r["y"]), larg, r["dy"], fc=cores[nivel], ec="white", lw=0.8))
+            x += larg
         ax.add_patch(Rectangle((r["x"], r["y"]), r["dx"], r["dy"], fill=False, ec="#222222", lw=1.3))
-        # Limiar ainda mais exigente (dx >= 15 e dy >= 12) e fonte menor (7.5pt) para que Viana do Castelo não tenha quebras indesejadas
-        if r["dx"] >= 15 and r["dy"] >= 12:
-            ax.text(r["x"] + r["dx"] / 2, r["y"] + r["dy"] / 2, nome + "\n" + fmt_pt(100 * tot / totais.sum(), 1) + " %", ha="center", va="center", fontsize=7.5, fontweight="bold", color="#111111", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
-        else:
-            sem_rotulo.append(nome)
+    ax.legend(handles=[Rectangle((0, 0), 1, 1, fc=cores[n], ec="white") for n in niveis], labels=niveis, title="Nível de tensão", loc="upper left", bbox_to_anchor=(1.01, 1), frameon=True, fontsize=10)
+    ax.figure.tight_layout()
+    ax.figure.canvas.draw()
+    renderer = ax.figure.canvas.get_renderer()
+    sem_rotulo = []
+    for nome, r in zip(totais.index, ext):
+        pct = fmt_pt(100 * totais[nome] / totais.sum(), 1)
+        txt = ax.text(r["x"] + r["dx"] / 2, r["y"] + r["dy"] / 2, nome + "\n" + pct + " %", ha="center", va="center", fontsize=8, fontweight="bold", color="#111111", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+        caixa = txt.get_window_extent(renderer)
+        (x0, y0), (x1, y1) = ax.transData.transform([(r["x"], r["y"]), (r["x"] + r["dx"], r["y"] + r["dy"])])
+        if caixa.width > 0.85 * abs(x1 - x0) or caixa.height > 0.85 * abs(y1 - y0):
+            txt.remove()
+            sem_rotulo.append(nome + " (" + pct + " %)")
     return sem_rotulo
 
-sns.set_theme(style="whitegrid")
-
+# Carregar dados
 df = pd.read_csv('/data/clean_consumption.csv', dtype=dict(cod_distrito=str, cod_concelho=str, cod_freguesia=str), parse_dates=['data'])
-df = df[df['ano'].isin([2021, 2022, 2023, 2024, 2025])].copy()
+df = df[df['ano'].between(2021, 2025)].copy()
 df['gwh'] = df['energia_ativa'] / 1e6
 
-# Q1: Barras - consumo total por ano
+# ==========================================
+# FIGURA 1: fig4_year.png (Barras)
+# ==========================================
 por_ano = df.groupby('ano')['gwh'].sum().reset_index()
-ano_min = int(por_ano['ano'].min())
-ano_max = int(por_ano['ano'].max())
-delta_anos = ano_max - ano_min
-gwh_min = por_ano.loc[por_ano['ano'] == ano_min, 'gwh'].values[0]
-gwh_max = por_ano.loc[por_ano['ano'] == ano_max, 'gwh'].values[0]
-cresc_pct = (gwh_max - gwh_min) / gwh_min * 100
+crescimento = (por_ano.loc[por_ano['ano'] == 2025, 'gwh'].values[0] - por_ano.loc[por_ano['ano'] == 2021, 'gwh'].values[0]) / por_ano.loc[por_ano['ano'] == 2021, 'gwh'].values[0] * 100
+n_anos = por_ano['ano'].nunique()
+val_2025 = por_ano.loc[por_ano['ano'] == 2025, 'gwh'].values[0]
+val_2021 = por_ano.loc[por_ano['ano'] == 2021, 'gwh'].values[0]
 
-fig, ax = plt.subplots(figsize=(8, 5))
-titulo(ax, f"O consumo faturado aumentou {fmt_pt(cresc_pct, 1)} % em {fmt_pt(delta_anos)} anos", "Consumo total anual em Portugal continental (GWh)")
+fig, ax = plt.subplots(figsize=(8, 5.5))
 sns.barplot(data=por_ano, x="ano", y="gwh", color="#0072B2", edgecolor="#555555", linewidth=0.6, ax=ax)
 ax.set_ylim(0, por_ano['gwh'].max() * 1.12)
 ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: fmt_pt(v)))
-ax.set_xlabel("Ano", fontsize=11)
-ax.set_ylabel("Consumo faturado (GWh)", fontsize=11)
-ax.tick_params(labelsize=10)
+ax.set_xlabel("Ano")
+ax.set_ylabel("Consumo total (GWh)")
+
 for p in ax.patches:
-    val = p.get_height()
-    ax.annotate(fmt_pt(val), (p.get_x() + p.get_width() / 2, val), xytext=(0, 5), textcoords="offset points", ha="center", va="bottom", fontsize=10)
-plt.tight_layout()
-plt.savefig('/workspace/fig4_year.png', dpi=160, bbox_inches="tight")
-plt.close(fig)
+    h = p.get_height()
+    ax.annotate(fmt_pt(h, 1), (p.get_x() + p.get_width() / 2., h), xytext=(0, 5), textcoords="offset points", ha="center", va="bottom", fontsize=10, fontweight="bold", color="#333333")
 
-# Q2: Dot plot - consumo de 2025 por distrito
+titulo(ax, f"O consumo total aumentou {fmt_pt(crescimento, 1)}% entre 2021 e 2025", f"Evolução anual do consumo de eletricidade faturado em Portugal ({n_anos} anos).")
+nota(ax, "Fonte: E-REDES. Dados de consumo faturado mensal.")
+plt.tight_layout()
+plt.savefig('/workspace/fig4_year.png', dpi=160, bbox_inches='tight')
+plt.close()
+
+# ==========================================
+# FIGURA 2: fig5_districts.png (Dot Plot)
+# ==========================================
 d25 = df[df['ano'] == 2025].groupby('distrito')['gwh'].sum().reset_index()
-d25 = d25.sort_values(by='gwh', ascending=False).reset_index(drop=True)
+d25 = d25.sort_values(by='gwh', ascending=True)
 ordem = d25['distrito'].tolist()
-total_25 = d25['gwh'].sum()
-top2_gwh = d25.iloc[:2]['gwh'].sum()
-top2_pct = (top2_gwh / total_25) * 100
-dist1 = d25.iloc[0]['distrito']
-dist2 = d25.iloc[1]['distrito']
-max_d25 = d25['gwh'].max()
+total_2025 = d25['gwh'].sum()
+top2_2025 = d25.tail(2)['gwh'].sum()
+share_top2 = top2_2025 / total_2025 * 100
 
-fig, ax = plt.subplots(figsize=(9, 7))
-titulo(ax, f"{dist1} e {dist2} concentram {fmt_pt(top2_pct, 1)} % do consumo faturado em 2025", "Consumo total faturado por distrito em 2025 (GWh)")
+fig, ax = plt.subplots(figsize=(8, 8))
 sns.pointplot(data=d25, x="gwh", y="distrito", order=ordem, linestyle="none", color="#0072B2", markers="o", ax=ax)
-ax.set_xlim(0, max_d25 * 1.12)
+ax.set_xlim(0, d25['gwh'].max() * 1.12)
 ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: fmt_pt(v)))
-ax.set_xlabel("Consumo faturado (GWh)", fontsize=11)
-ax.set_ylabel("Distrito", fontsize=11)
-ax.tick_params(labelsize=10)
-val_por_dist = dict(zip(d25['distrito'], d25['gwh']))
-for i, d in enumerate(ordem):
-    val = val_por_dist[d]
-    ax.annotate(fmt_pt(val), (val, i), xytext=(8, 0), textcoords="offset points", ha="left", va="center", fontsize=9.5)
+ax.set_xlabel("Consumo anual em 2025 (GWh)")
+ax.set_ylabel("Distrito")
+
+for i, row in enumerate(d25.itertuples()):
+    ax.annotate(fmt_pt(row.gwh, 1), (row.gwh, i), xytext=(8, 0), textcoords="offset points", ha="left", va="center", fontsize=9, color="#333333")
+
+titulo(ax, f"Os dois maiores distritos concentram {fmt_pt(share_top2, 1)}% do consumo de 2025", "Consumo total de eletricidade por distrito em 2025.")
+nota(ax, "Nota: Valores ordenados do maior para o menor distrito.")
 plt.tight_layout()
-plt.savefig('/workspace/fig5_districts.png', dpi=160, bbox_inches="tight")
-plt.close(fig)
+plt.savefig('/workspace/fig5_districts.png', dpi=160, bbox_inches='tight')
+plt.close()
 
-# Q3: Heatmap - sazonalidade distrito x mês
-mensal_dist_ano = df.groupby(['distrito', 'ano', 'mes'])['gwh'].sum().reset_index()
-tot_dist_ano = df.groupby(['distrito', 'ano'])['gwh'].sum().reset_index().rename(columns={'gwh': 'gwh_ano'})
-mensal_dist_ano = mensal_dist_ano.merge(tot_dist_ano, on=['distrito', 'ano'])
-mensal_dist_ano['pct'] = (mensal_dist_ano['gwh'] / mensal_dist_ano['gwh_ano']) * 100
-media_mes = mensal_dist_ano.groupby(['distrito', 'mes'])['pct'].mean().reset_index()
+# ==========================================
+# FIGURA 3: fig6_seasonality.png (Heatmap)
+# ==========================================
+mensal_dist = df.groupby(['distrito', 'ano', 'mes'])['gwh'].sum().reset_index()
+total_dist_ano = df.groupby(['distrito', 'ano'])['gwh'].sum().reset_index().rename(columns={'gwh': 'gwh_anual'})
+mensal_dist = mensal_dist.merge(total_dist_ano, on=['distrito', 'ano'])
+mensal_dist['pct'] = mensal_dist['gwh'] / mensal_dist['gwh_anual'] * 100
+saz = mensal_dist.groupby(['distrito', 'mes'])['pct'].mean().reset_index()
 
-ordem_dist_total = df.groupby('distrito')['gwh'].sum().sort_values(ascending=False).index
-piv = media_mes.pivot(index='distrito', columns='mes', values='pct').reindex(ordem_dist_total)
-piv.columns = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+tot_dist = df.groupby('distrito')['gwh'].sum().sort_values(ascending=False)
+ordem_dist = tot_dist.index.tolist()
 
-media_colunas = piv.mean(axis=0)
-val_pico = media_colunas.max()
+piv = saz.pivot(index='distrito', columns='mes', values='pct').reindex(ordem_dist)
+meses_nomes = ['', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+piv.columns = [meses_nomes[m] for m in piv.columns]
 
-texto = piv.copy()
-for c in piv.columns:
-    texto[c] = piv[c].apply(lambda x: fmt_pt(x, 1))
+media_mensal_geral = saz.groupby('mes')['pct'].mean()
+mes_max_idx = media_mensal_geral.idxmax()
+val_max_saz = media_mensal_geral.max()
+nome_mes_max = meses_nomes[mes_max_idx]
 
-fig, ax = plt.subplots(figsize=(9, 7.5))
-titulo(ax, f"Janeiro regista o maior peso médio mensal, com {fmt_pt(val_pico, 1)} % do consumo anual", "Percentagem média do consumo anual faturado por mês e distrito (2021\u22122025)")
-sns.heatmap(piv, cmap="crest", annot=texto, fmt="", annot_kws={"fontsize": 8}, linewidths=0.4, linecolor="white", cbar_kws={"label": "% do consumo anual", "shrink": 0.8}, ax=ax)
-ax.set_xlabel("Mês", fontsize=11)
-ax.set_ylabel("Distrito", fontsize=11)
-ax.tick_params(labelsize=10, rotation=0)
+piv_texto = piv.map(lambda x: fmt_pt(x, 1))
+
+fig, ax = plt.subplots(figsize=(9, 8))
+sns.heatmap(piv, cmap="crest", annot=piv_texto, fmt="", annot_kws={"fontsize": 8}, linewidths=0.4, linecolor="white", cbar_kws={"label": "% do consumo anual", "shrink": 0.8}, ax=ax)
+ax.set_xlabel("Mês")
+ax.set_ylabel("Distrito")
+
+titulo(ax, f"{nome_mes_max} regista o maior peso médio mensal, com {fmt_pt(val_max_saz, 1)}% do consumo", "Distribuição percentual do consumo anual por mês e distrito (média 2021-2025).")
+nota(ax, "Nota: Linhas ordenadas por consumo total decrescente (maior em cima).")
 plt.tight_layout()
-plt.savefig('/workspace/fig6_seasonality.png', dpi=160, bbox_inches="tight")
-plt.close(fig)
+plt.savefig('/workspace/fig6_seasonality.png', dpi=160, bbox_inches='tight')
+plt.close()
 
-# Q4: Histograma com densidade - concelhos 2025
-conc = df[~df['e_outros']].copy()
-conc25 = conc[conc['ano'] == 2025].groupby('concelho')['gwh'].sum().reset_index()
+# ==========================================
+# FIGURA 4: fig7_distribution.png (Histograma com densidade)
+# ==========================================
+conc = df[~df['e_outros']]
+conc25 = conc[conc['ano'] == 2025].groupby(['cod_concelho', 'concelho', 'distrito'])['gwh'].sum().reset_index()
+conc25['gwh_log10'] = np.log10(conc25['gwh'])
+
+mediana_conc = conc25['gwh'].median()
 n_concelhos = len(conc25)
-mediana_25 = conc25['gwh'].median()
 
-fig, ax = plt.subplots(figsize=(8, 5))
-titulo(ax, f"Metade dos {fmt_pt(n_concelhos)} concelhos consome menos de {fmt_pt(mediana_25, 1)} GWh em 2025", "Distribuição do consumo faturado anual por concelho em 2025 (GWh)")
+fig, ax = plt.subplots(figsize=(8, 5.5))
 sns.histplot(data=conc25, x="gwh", log_scale=True, kde=True, bins=20, color="#0072B2", edgecolor="white", ax=ax)
-ax.axvline(mediana_25, color="#222222", linestyle="--", linewidth=1.2, label=f"Mediana: {fmt_pt(mediana_25, 1)} GWh")
-ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: fmt_pt(v)))
+ax.axvline(mediana_conc, color="#D55E00", linestyle="--", linewidth=1.8, label=f"Mediana: {fmt_pt(mediana_conc, 1)} GWh")
 ax.xaxis.set_minor_formatter(ticker.NullFormatter())
-ax.set_xlabel("Consumo anual por concelho (GWh, escala log)", fontsize=11)
-ax.set_ylabel("Número de concelhos", fontsize=11)
+ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: fmt_pt(v, 0 if v >= 1 else 1)))
+ax.set_xlabel("Consumo anual por concelho em 2025 (GWh, escala log)")
+ax.set_ylabel("Número de concelhos")
 ax.legend(loc="upper right", frameon=True, fontsize=10)
-ax.tick_params(labelsize=10)
+
+titulo(ax, f"Metade dos {n_concelhos} concelhos consome menos de {fmt_pt(mediana_conc, 1)} GWh por ano", "Distribuição do consumo anual por concelho em 2025.")
+nota(ax, "Nota: Escala logarítmica no eixo horizontal. Linha vertical indica a mediana.")
 plt.tight_layout()
-plt.savefig('/workspace/fig7_distribution.png', dpi=160, bbox_inches="tight")
-plt.close(fig)
+plt.savefig('/workspace/fig7_distribution.png', dpi=160, bbox_inches='tight')
+plt.close()
 
-# Q5: Ridgeline - concelhos por distrito 2025
-conc25_dist = conc[conc['ano'] == 2025].groupby(['distrito', 'concelho'])['gwh'].sum().reset_index()
-conc25_dist['log_gwh'] = np.log10(conc25_dist['gwh'])
-medianas_dist = conc25_dist.groupby('distrito')['gwh'].median().sort_values(ascending=False)
-dist_ordem_med = medianas_dist.index.tolist()
-grupos = [(d, conc25_dist[conc25_dist['distrito'] == d]['log_gwh'].values) for d in dist_ordem_med]
-dist_max_med = dist_ordem_med[0]
-dist_min_med = dist_ordem_med[-1]
-val_max_med = medianas_dist.iloc[0]
-val_min_med = medianas_dist.iloc[-1]
+# ==========================================
+# FIGURA 5: fig8_district_distributions.png (Ridgeline)
+# ==========================================
+conc25['log_gwh'] = np.log10(conc25['gwh'])
+dist_medianas = conc25.groupby('distrito')['gwh'].median().sort_values(ascending=False)
+grupos = [(dist, conc25[conc25['distrito'] == dist]['log_gwh'].values) for dist in dist_medianas.index]
 
-fig, ax = plt.subplots(figsize=(9, 8.5))
-titulo(ax, f"A mediana varia entre {fmt_pt(val_min_med, 1)} GWh em {dist_min_med} e {fmt_pt(val_max_med, 1)} GWh em {dist_max_med}", "Distribuição do consumo anual dos concelhos por distrito em 2025")
-ridgeline(ax, grupos, cor="#0072B2", sobreposicao=2.2, xs_n=400)
-ax.set_xlabel("Consumo anual por concelho (GWh, escala log)", fontsize=11)
-ax.tick_params(labelsize=10)
+maior_dist = dist_medianas.index[0]
+maior_med = dist_medianas.iloc[0]
+menor_dist = dist_medianas.index[-1]
+menor_med = dist_medianas.iloc[-1]
+
+fig, ax = plt.subplots(figsize=(9, 9))
+ridgeline(ax, grupos, cor="#0072B2", sobreposicao=2.2)
+ax.set_xlabel("Consumo anual por concelho (GWh, escala log)")
+ax.set_ylabel("Distrito")
+
+titulo(ax, f"{maior_dist} apresenta a mediana mais alta ({fmt_pt(maior_med, 1)} GWh) e {menor_dist} a mais baixa ({fmt_pt(menor_med, 1)} GWh)", "Distribuição do consumo anual dos concelhos por distrito em 2025.")
+nota(ax, "Nota: Distritos ordenados da mediana mais alta para a mais baixa de cima para baixo.")
 plt.tight_layout()
-plt.savefig('/workspace/fig8_district_distributions.png', dpi=160, bbox_inches="tight")
-plt.close(fig)
+plt.savefig('/workspace/fig8_district_distributions.png', dpi=160, bbox_inches='tight')
+plt.close()
 
-# Q6: Treemap aninhado - composição distrito x nivel_tensao (2021-2025)
-tab = df.pivot_table(index='distrito', columns='nivel_tensao', values='gwh', aggfunc='sum')
+# ==========================================
+# FIGURA 6: fig9_composition.png (Treemap)
+# ==========================================
+comp = df.groupby(['distrito', 'nivel_tensao'])['gwh'].sum().unstack(fill_value=0)
+if 'Baixa' not in comp.columns:
+    comp['Baixa'] = 0
+if 'Média/Alta/Muito Alta' not in comp.columns:
+    comp['Média/Alta/Muito Alta'] = 0
+comp = comp[['Baixa', 'Média/Alta/Muito Alta']]
+
+tot_geral = comp.sum().sum()
+tot_baixa = comp['Baixa'].sum()
+share_baixa = tot_baixa / tot_geral * 100
+
 cores = {"Baixa": "#0072B2", "Média/Alta/Muito Alta": "#E69F00"}
-tot_global = tab.sum().sum()
-tot_baixa = tab['Baixa'].sum()
-pct_baixa = (tot_baixa / tot_global) * 100
 
-fig, ax = plt.subplots(figsize=(10, 7.5))
-titulo(ax, f"A Baixa tensão representa {fmt_pt(pct_baixa, 1)} % do consumo total faturado", "Consumo acumulado por distrito e nível de tensão (2021\u22122025, GWh)")
-sem_rotulo = treemap_aninhado(ax, tab, cores)
-handles = [Rectangle((0, 0), 1, 1, facecolor=cores["Baixa"], edgecolor="white"),
-           Rectangle((0, 0), 1, 1, facecolor=cores["Média/Alta/Muito Alta"], edgecolor="white")]
-ax.legend(handles, ["Baixa", "Média/Alta/Muito Alta"], loc="upper left", bbox_to_anchor=(1.01, 1), frameon=True, fontsize=10, title="Nível de tensão")
-if sem_rotulo:
-    nota(ax, f"Distritos não rotulados por reduzida dimensão: {', '.join(sem_rotulo)}.")
+fig, ax = plt.subplots(figsize=(9, 8))
+titulo(ax, f"A Baixa tensão representa {fmt_pt(share_baixa, 1)}% do consumo total entre 2021 e 2025", "Composição do consumo por nível de tensão e distrito.")
+sem_rot = treemap_aninhado(ax, comp, cores)
+
+if sem_rot:
+    nota(ax, "Sem rótulo por falta de espaço: " + ", ".join(sem_rot) + ".")
+else:
+    nota(ax, "Nota: Área proporcional ao consumo total por distrito (2021-2025).")
+
 plt.tight_layout()
-plt.savefig('/workspace/fig9_composition.png', dpi=160, bbox_inches="tight")
-plt.close(fig)
+plt.savefig('/workspace/fig9_composition.png', dpi=160, bbox_inches='tight')
+plt.close()
 
-print("Todas as 6 figuras geradas com sucesso (treemap ajustado para Viana do Castelo)!")
+print("Todas as figuras geradas com sucesso!")
