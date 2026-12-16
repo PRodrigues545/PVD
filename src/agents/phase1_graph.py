@@ -22,7 +22,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 from pydantic import BaseModel, Field
 
-from src.agents.phase1_code_checks import verificar_codigo
+from src.agents.code_checks import verificar_codigo
 from src.agents.docker_tools import FERRAMENTAS
 from src.agents.phase1_prompts import PROMPT_AUDITOR_CORES, PROMPT_REVISOR_VISUAL, SYSTEM_PROMPT
 from src.llm import com_reserva

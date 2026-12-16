@@ -1,0 +1,48 @@
+{
+  "origem": "planeador (aprovado pelas regras)",
+  "tentativas": 2,
+  "plano": [
+    {
+      "id": "Q1",
+      "figura": "fig4_year.png",
+      "geometria": "barras",
+      "justificacao": "Com apenas 5 categorias (anos), o gráfico de barras é a escolha mais limpa e direta.",
+      "escala_log": false
+    },
+    {
+      "id": "Q2",
+      "figura": "fig5_districts.png",
+      "geometria": "dot_plot",
+      "justificacao": "Com 18 categorias (distritos), um gráfico de pontos (dot plot) evita o peso visual excessivo de barras longas.",
+      "escala_log": false
+    },
+    {
+      "id": "Q3",
+      "figura": "fig6_seasonality.png",
+      "geometria": "heatmap",
+      "justificacao": "Apresenta 18 linhas e 12 colunas perfazendo 216 células, intervalo ideal (entre 4 e 30 linhas e até 400 células) para um heatmap.",
+      "escala_log": false
+    },
+    {
+      "id": "Q4",
+      "figura": "fig7_distribution.png",
+      "geometria": "histograma_densidade",
+      "justificacao": "Possui 278 observações com assimetria de 4.98 e razão máx/mín de 628.05, recomendando histograma de densidade com escala logarítmica.",
+      "escala_log": true
+    },
+    {
+      "id": "Q5",
+      "figura": "fig8_district_distributions.png",
+      "geometria": "ridgeline",
+      "justificacao": "Com 18 grupos e pelo menos 10 observações por grupo, combinados com assimetria de 4.98 e razão máx/mín de 628.05, a geometria ridgeline em escala logarítmica é ideal.",
+      "escala_log": true
+    },
+    {
+      "id": "Q6",
+      "figura": "fig9_composition.png",
+      "geometria": "treemap",
+      "justificacao": "O nível exterior possui 18 categorias (distritos), ultrapassando o limiar de 6 e exigindo um treemap em vez de mosaic.",
+      "escala_log": false
+    }
+  ]
+}
